@@ -130,25 +130,34 @@ func (txn *Transaction) ListEventsPage(options storepkg.ListOptions, scope ...st
 	return result, nil
 }
 
-func (txn *Transaction) DeleteEvents(scope ...string) (err error) {
+func (store *Store) DeleteEvents(scope ...string) (err error) {
 	defer func() {
 		err = mapErr(err)
 	}()
 
-	it := txn.badgerTxn.NewIterator(badger.IteratorOptions{
-		Prefix:         scopePrefix(scope),
-		AllVersions:    false,
-		PrefetchValues: false, // only need keys
-	})
-	defer it.Close()
+	// A write batch commits as many transactions as the deletes require
+	batch := store.db.NewWriteBatch()
+	defer batch.Cancel()
 
-	for it.Rewind(); it.Valid(); it.Next() {
-		keyToDelete := it.Item().KeyCopy(nil)
-		err := txn.badgerTxn.Delete(keyToDelete)
-		if err != nil {
-			return err
+	if err := store.db.View(func(txn *badger.Txn) error {
+		it := txn.NewIterator(badger.IteratorOptions{
+			Prefix:         scopePrefix(scope),
+			AllVersions:    false,
+			PrefetchValues: false, // only need keys
+		})
+		defer it.Close()
+
+		for it.Rewind(); it.Valid(); it.Next() {
+			keyToDelete := it.Item().KeyCopy(nil)
+			if err := batch.Delete(keyToDelete); err != nil {
+				return err
+			}
 		}
+
+		return nil
+	}); err != nil {
+		return err
 	}
 
-	return nil
+	return batch.Flush()
 }

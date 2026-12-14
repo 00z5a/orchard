@@ -483,24 +483,32 @@ func (controller *Controller) deleteVM(ctx *gin.Context) responder.Responder {
 
 	name := ctx.Param("name")
 
-	return controller.storeUpdate(func(txn storepkg.Transaction) responder.Responder {
-		vm, err := txn.GetVM(name)
+	var vm *v1.VM
+
+	if errorResponse := controller.storeUpdate(func(txn storepkg.Transaction) responder.Responder {
+		var err error
+
+		vm, err = txn.GetVM(name)
 		if err != nil {
 			return responder.Error(err)
 		}
-		err = txn.DeleteVM(name)
-		if err != nil {
-			return responder.Error(err)
-		}
-		err = txn.DeleteEvents("vms", vm.UID)
-		if err != nil {
+		if err := txn.DeleteVM(name); err != nil {
 			return responder.Error(err)
 		}
 
-		lifecycle.Report(vm, "VM deleted", controller.logger)
+		return nil
+	}); errorResponse != nil {
+		return errorResponse
+	}
 
-		return responder.Code(http.StatusOK)
-	})
+	lifecycle.Report(vm, "VM deleted", controller.logger)
+
+	// Delete the events after the VM, so that nothing can be appended to them anymore
+	if err := controller.store.DeleteEvents("vms", vm.UID); err != nil {
+		return responder.Error(err)
+	}
+
+	return responder.Code(http.StatusOK)
 }
 
 func (controller *Controller) appendVMEvents(ctx *gin.Context) responder.Responder {

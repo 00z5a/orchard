@@ -23,6 +23,9 @@ type Store interface {
 	View(cb func(txn Transaction) error) error
 	Update(cb func(txn Transaction) error) error
 	WatchVM(ctx context.Context, vmName string) (chan WatchMessage[v1.VM], chan error, error)
+	// DeleteEvents removes all events in the scope. It is not a Transaction method
+	// because a scope can hold more events than one transaction is able to delete.
+	DeleteEvents(scope ...string) (err error)
 }
 
 type Transaction interface {
@@ -44,7 +47,6 @@ type Transaction interface {
 	AppendEvents(event []v1.Event, scope ...string) (err error)
 	ListEvents(scope ...string) (result []v1.Event, err error)
 	ListEventsPage(options ListOptions, scope ...string) (result Page[v1.Event], err error)
-	DeleteEvents(scope ...string) (err error)
 
 	GetClusterSettings() (*v1.ClusterSettings, error)
 	SetClusterSettings(clusterSettings v1.ClusterSettings) error
